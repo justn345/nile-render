@@ -1,0 +1,107 @@
+// Nile Motion renderer: opens a video file in headless Chrome, steps the timeline frame by frame,
+// and pipes every frame into FFmpeg to make an MP4.
+// Usage: node render.mjs <video.html> <out.mp4> [--fps 30] [--quality 18]
+import { chromium } from "playwright";
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const [input, output = "out.mp4", ...rest] = process.argv.slice(2);
+if (!input) {
+  console.error("Usage: node render.mjs <video.html> <out.mp4> [--fps 30] [--quality 18]");
+  process.exit(1);
+}
+const opt = (name, d) => {
+  const i = rest.indexOf(`--${name}`);
+  return i >= 0 ? Number(rest[i + 1]) : d;
+};
+const fps = Math.min(60, Math.max(12, opt("fps", 30)));
+const crf = Math.min(30, Math.max(12, opt("quality", 18)));
+
+// The same runtime the app's preview uses, so the render matches what you saw.
+const appRuntime = path.join(here, "..", "src", "lib", "runtime.ts");
+const runtime = fs.existsSync(appRuntime)
+  ? (() => {
+      const src = fs.readFileSync(appRuntime, "utf8");
+      return src.slice(src.indexOf("String.raw`") + 11, src.lastIndexOf("`;"));
+    })()
+  : fs.readFileSync(path.join(here, "runtime.js"), "utf8");
+const gsapPath = [path.join(here, "node_modules/gsap/dist/gsap.min.js"), path.join(here, "../public/vendor/gsap.min.js")].find((p) => fs.existsSync(p));
+const gsap = fs.readFileSync(gsapPath, "utf8");
+
+let html = fs.readFileSync(input, "utf8");
+html = html.replace(/<script\b[^>]*src=["'][^"']*gsap[^"']*["'][^>]*>\s*<\/script>/gi, () => `<script>${gsap}</script>`);
+if (!/window\.__timelines\s*=\s*window\.__timelines/.test(html)) html = html.replace(/<head([^>]*)>/i, (_m, a) => `<head${a}><script>window.__timelines = window.__timelines || {};</script>`);
+html = html.replace(/<\/body>(?![\s\S]*<\/body>)/i, () => `<script>${runtime}</script></body>`);
+
+const rootTag = html.match(/<[^>]+data-composition-id=["']main["'][^>]*>/i)?.[0] ?? "";
+const width = Number(rootTag.match(/data-width=["'](\d+)/)?.[1] ?? 1920);
+const height = Number(rootTag.match(/data-height=["'](\d+)/)?.[1] ?? 1080);
+const duration = Number(rootTag.match(/data-duration=["']([\d.]+)/)?.[1] ?? 0);
+if (!duration) throw new Error("The video has no data-duration on its root.");
+const frames = Math.round(duration * fps);
+
+const tmp = path.join(path.dirname(path.resolve(output)), `.nile-render-${Date.now()}.html`);
+fs.writeFileSync(tmp, html);
+
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--hide-scrollbars", "--font-render-hinting=none"] });
+const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
+page.on("pageerror", (e) => console.error("page error:", e.message));
+await page.goto(`file://${tmp}`, { waitUntil: "load", timeout: 120000 });
+await page.waitForFunction(() => typeof window.__nileSeek === "function", null, { timeout: 60000 });
+await page.evaluate(() => document.fonts.ready);
+await page.waitForFunction(() => !(window.__nile3dPending > 0), null, { timeout: 120000 });
+
+// Audio clips (voiceover, sound effects) are mixed in after the picture.
+const audioClips = [];
+for (const tag of html.match(/<audio\b[^>]*>/gi) ?? []) {
+  const attr = (n) => tag.match(new RegExp(`${n}=["']([^"']*)["']`, "i"))?.[1];
+  const src = attr("src");
+  if (!src) continue;
+  const start = Number(attr("data-start") ?? 0) || 0;
+  const vol = Number(attr("data-volume") ?? 1);
+  const dur = Number(attr("data-duration") ?? duration - start) || duration - start;
+  let file = src;
+  if (src.startsWith("data:")) {
+    file = path.join(path.dirname(tmp), `.nile-audio-${audioClips.length}-${Date.now()}.mp3`);
+    fs.writeFileSync(file, Buffer.from(src.slice(src.indexOf(",") + 1), "base64"));
+  } else if (!/^https:\/\//.test(src)) continue;
+  audioClips.push({ file, start, vol: Number.isFinite(vol) ? vol : 1, dur });
+}
+const videoOut = audioClips.length ? path.resolve(output) + ".video.mp4" : path.resolve(output);
+
+const ff = spawn("ffmpeg", ["-y", "-loglevel", "error", "-f", "image2pipe", "-framerate", String(fps), "-c:v", "png", "-i", "-", "-c:v", "libx264", "-preset", "medium", "-crf", String(crf), "-pix_fmt", "yuv420p", "-movflags", "+faststart", videoOut], { stdio: ["pipe", "inherit", "inherit"] });
+const done = new Promise((res, rej) => ff.on("close", (c) => (c === 0 ? res() : rej(new Error(`ffmpeg exited ${c}`)))));
+
+const t0 = Date.now();
+for (let i = 0; i < frames; i++) {
+  await page.evaluate((t) => window.__nileSeek(t), i / fps);
+  const png = await page.screenshot({ type: "png", animations: "disabled", caret: "hide" });
+  if (!ff.stdin.write(png)) await new Promise((r) => ff.stdin.once("drain", r));
+  if (i % fps === 0) process.stdout.write(`\rframe ${i}/${frames}`);
+}
+ff.stdin.end();
+await done;
+await browser.close();
+fs.rmSync(tmp, { force: true });
+
+if (audioClips.length) {
+  const inputs = ["-i", videoOut];
+  const parts = [];
+  audioClips.forEach((c, i) => {
+    inputs.push("-i", c.file);
+    const ms = Math.round(c.start * 1000);
+    parts.push(`[${i + 1}:a]atrim=0:${c.dur.toFixed(3)},adelay=${ms}:all=1,volume=${c.vol}[a${i}]`);
+  });
+  const mix = `${parts.join(";")};${audioClips.map((_, i) => `[a${i}]`).join("")}amix=inputs=${audioClips.length}:normalize=0:duration=longest,apad[aout]`;
+  await new Promise((res, rej) => {
+    const mux = spawn("ffmpeg", ["-y", "-loglevel", "error", ...inputs, "-filter_complex", mix, "-map", "0:v", "-map", "[aout]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-t", String(duration), "-movflags", "+faststart", path.resolve(output)], { stdio: "inherit" });
+    mux.on("close", (c) => (c === 0 ? res() : rej(new Error(`audio mix failed (${c})`))));
+  });
+  fs.rmSync(videoOut, { force: true });
+  for (const c of audioClips) if (c.file.includes(".nile-audio-")) fs.rmSync(c.file, { force: true });
+  console.log(`Mixed ${audioClips.length} audio clip(s).`);
+}
+console.log(`\nRendered ${frames} frames (${duration}s, ${width}x${height} @ ${fps}fps) in ${((Date.now() - t0) / 1000).toFixed(1)}s -> ${output}`);
