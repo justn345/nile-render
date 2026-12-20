@@ -7,3 +7,6 @@ Private details never appear in the run history: the job arrives sealed, and Nil
 Long videos (over 90 seconds) are cut into pieces of about 45 seconds that render at the same time on up to 20 machines, then joined into one MP4 with the sound added. Pieces passed between machines are sealed with a key only that render knows, and they are deleted when the join finishes.
 
 Run it locally: `npm install`, `npx playwright install chromium`, then `node render.mjs video.html out.mp4 --fps 30`.
+
+## Voices (speak.yml)
+`speak.yml` voices a script for an AI connected to Nile Motion through its MCP. It checks out the public nile-voice code, runs Kokoro on a normal CPU, turns the track into small Opus audio and uploads it with its word timings to private storage. The job arrives sealed and is opened only after GitHub's OIDC token proves the request comes from this workflow; the script and the voice never appear in this repo or its logs.

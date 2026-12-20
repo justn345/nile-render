@@ -1,0 +1,66 @@
+name: Speak
+run-name: Speak ${{ inputs.job }}
+
+# Voices a script with the public nile-voice code (Kokoro, free, on a normal CPU) for an AI connected to
+# Nile Motion through the MCP. The script and the voice never appear in this public repo or its logs:
+# the job is sealed, opened only after GitHub's signed OIDC token proves this is our own workflow, and the
+# voice goes straight to private storage with keys made for this job alone.
+on:
+  workflow_dispatch:
+    inputs:
+      job:
+        description: Voice job id
+        required: true
+        type: string
+      app:
+        description: Nile Motion address (hidden in logs)
+        required: true
+        type: string
+      payload:
+        description: Sealed job details (hidden in logs)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: speak-${{ inputs.job }}
+
+jobs:
+  speak:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: justn345/nile-voice
+          path: voice
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Unlock the job (private details stay hidden)
+        run: node job.mjs --voice
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: voice/requirements.txt
+      - name: Install the voice engine
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq espeak-ng ffmpeg > /dev/null
+          pip install -q torch==2.6.0 --index-url https://download.pytorch.org/whl/cpu
+          pip install -q -r voice/requirements.txt
+          if grep -q '"base": *"j\|"with": *"j' voice-job.json; then python -m unidic download > /dev/null; fi
+          npm install --no-audit --no-fund --silent
+      - name: Speak
+        working-directory: voice
+        run: python -m nile_voice.speak ../voice-job.json ../voice.wav ../timing.json
+      - name: Make it small (Opus)
+        run: |
+          ffmpeg -y -loglevel error -i voice.wav -c:a libopus -b:a 48k voice.webm
+          rm -f voice.wav voice-job.json
+      - name: Upload the voice
+        run: node voice-upload.mjs
