@@ -13,3 +13,7 @@ Run it locally: `npm install`, `npx playwright install chromium`, then `node ren
 
 ## Edits (edit.yml)
 `edit.yml` edits finished MP4s for the MCP with FFmpeg: trim, cut a section, join videos, fit to 9:16, 16:9, 1:1 or 4:5, remove silences, lay music under the voice and lower it while someone speaks, even out loudness to -14 LUFS, and overlay a logo. Sources are only fetched from Nile Motion's own storage. Test locally with `EDIT_LOCAL=1 node edit.mjs edit-job.json out.mp4`.
+
+## Studies (study.yml)
+
+`study.py` turns a video or a voice recording into still pictures every few seconds and every spoken word with its time, using FFmpeg and the open-source faster-whisper (base model, MIT). An AI connected to Nile Motion then studies the video or uses the timings with its own reasoning, so no AI keys are spent. The result goes to private storage with a key made for that job only.
