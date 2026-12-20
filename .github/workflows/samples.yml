@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   samples:
@@ -47,8 +47,12 @@ jobs:
           '
           bash cut.sh
           ls -la out | head -50
-      - uses: actions/upload-artifact@v4
-        with:
-          name: voice-samples
-          path: out/
-          retention-days: 3
+      - name: Save the samples on the samples branch
+        run: |
+          git config user.name "CFI Builds"
+          git config user.email "156496866+justn345@users.noreply.github.com"
+          git checkout --orphan samples
+          git rm -rq --cached . > /dev/null
+          git add out/*.mp3
+          git commit -qm "Voice samples"
+          git push -qf origin samples
