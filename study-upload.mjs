@@ -5,5 +5,5 @@ import fs from "node:fs";
 
 const saved = JSON.parse(fs.readFileSync(".job.json", "utf8"));
 if (!saved.job || !saved.upload_token) throw new Error("Run job.mjs --study first.");
-await put(`studies/${saved.job}/study.json`, fs.readFileSync("study.json"), { access: "public", token: saved.upload_token, contentType: "application/json", multipart: true, addRandomSuffix: true });
+await put(`studies/${saved.job}/study.json`, fs.readFileSync("study.json"), { access: "public", token: saved.upload_token, contentType: "application/json", multipart: true });
 console.log("Uploaded the study", Math.round(fs.statSync("study.json").size / 1024), "KB");

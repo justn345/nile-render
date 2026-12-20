@@ -8,5 +8,5 @@ const saved = fs.existsSync(".job.json") ? JSON.parse(fs.readFileSync(".job.json
 const token = saved.upload_token || process.env.UPLOAD_TOKEN;
 const pathname = pathnameArg || (saved.job ? `renders/${saved.job}/video.mp4` : "");
 if (!file || !pathname || !token) throw new Error("Usage: node upload.mjs <file.mp4> [pathname] (needs .job.json or UPLOAD_TOKEN)");
-await put(pathname, fs.readFileSync(file), { access: "public", token, contentType: "video/mp4", multipart: true, addRandomSuffix: true });
+await put(pathname, fs.readFileSync(file), { access: "public", token, contentType: "video/mp4", multipart: true });
 console.log("Uploaded", Math.round(fs.statSync(file).size / 1024), "KB");
