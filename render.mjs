@@ -23,6 +23,17 @@ const crf = Math.min(30, Math.max(12, opt("quality", 18)));
 const parts = Math.min(20, Math.max(1, opt("parts", 1)));
 const part = Math.min(parts - 1, Math.max(0, opt("part", 0)));
 const audioOnly = rest.includes("--audio-only");
+// Quick looks: --scale 0.5 makes a half-size draft; --stills "1,4.5,9" saves PNG pictures at those seconds instead of a video.
+const scale = Math.min(1, Math.max(0.25, opt("scale", 1) || 1));
+const stillsArg = (() => {
+  const i = rest.indexOf("--stills");
+  return i >= 0 ? String(rest[i + 1] || "") : "";
+})();
+const stillTimes = stillsArg
+  .split(",")
+  .map((x) => Number(x.trim()))
+  .filter((x) => Number.isFinite(x) && x >= 0)
+  .slice(0, 12);
 
 // The same runtime the app's preview uses, so the render matches what you saw.
 const appRuntime = path.join(here, "..", "src", "lib", "runtime.ts");
@@ -99,12 +110,29 @@ const tmp = path.join(path.dirname(path.resolve(output)), `.nile-render-${Date.n
 fs.writeFileSync(tmp, html);
 
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--hide-scrollbars", "--font-render-hinting=none"] });
-const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
+const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: scale });
 page.on("pageerror", (e) => console.error("page error:", e.message));
 await page.goto(`file://${tmp}`, { waitUntil: "load", timeout: 120000 });
 await page.waitForFunction(() => typeof window.__nileSeek === "function", null, { timeout: 60000 });
 await page.evaluate(() => document.fonts.ready);
 await page.waitForFunction(() => !(window.__nile3dPending > 0), null, { timeout: 120000 });
+
+if (stillsArg) {
+  const shots = [];
+  for (const t of stillTimes.length ? stillTimes : [0]) {
+    const at = Math.min(Math.max(0, t), Math.max(0, duration - 1 / fps));
+    await page.evaluate((x) => window.__nileSeek(x), at);
+    await page.waitForFunction(() => !(window.__nile3dPending > 0), null, { timeout: 30000 }).catch(() => {});
+    const png = await page.screenshot({ type: "png", animations: "disabled", caret: "hide" });
+    shots.push({ at: Math.round(at * 100) / 100, png: png.toString("base64") });
+  }
+  await browser.close();
+  fs.rmSync(tmp, { force: true });
+  cleanAudio();
+  fs.writeFileSync(output, JSON.stringify({ width: Math.round(width * scale), height: Math.round(height * scale), duration, stills: shots }));
+  console.log(`Saved ${shots.length} still picture(s) at ${Math.round(width * scale)}x${Math.round(height * scale)}.`);
+  process.exit(0);
+}
 
 const videoOut = audioClips.length && !silent ? path.resolve(output) + ".video.mp4" : path.resolve(output);
 

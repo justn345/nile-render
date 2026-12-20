@@ -25,6 +25,16 @@ on:
         required: false
         type: string
         default: "1"
+      scale:
+        description: Picture size (1 = full HD, 0.5 = quick half-size draft)
+        required: false
+        type: string
+        default: "1"
+      stills:
+        description: Seconds to save as still pictures instead of a video, e.g. 1,4.5,9
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -74,17 +84,25 @@ jobs:
           PART: ${{ matrix.part }}
           PARTS: ${{ needs.plan.outputs.n }}
           FPS: ${{ inputs.fps == '60' && '60' || inputs.fps == '24' && '24' || '30' }}
+          SCALE: ${{ inputs.scale == '0.5' && '0.5' || '1' }}
+          STILLS: ${{ inputs.stills }}
         run: |
-          if [ "$PARTS" -gt 1 ]; then
-            node render.mjs video.html piece.mp4 --fps "$FPS" --part "$PART" --parts "$PARTS"
+          case "$STILLS" in *[!0-9.,]*) echo "Bad still times"; exit 1;; esac
+          if [ -n "$STILLS" ]; then
+            node render.mjs video.html stills.json --stills "$STILLS" --scale "$SCALE"
+          elif [ "$PARTS" -gt 1 ]; then
+            node render.mjs video.html piece.mp4 --fps "$FPS" --scale "$SCALE" --part "$PART" --parts "$PARTS"
             node chunk.mjs seal piece.mp4 piece.bin
             rm -f piece.mp4
           else
-            node render.mjs video.html video.mp4 --fps "$FPS"
+            node render.mjs video.html video.mp4 --fps "$FPS" --scale "$SCALE"
           fi
       - name: Upload the MP4
         if: needs.plan.outputs.n == '1'
-        run: node upload.mjs video.mp4
+        env:
+          STILLS: ${{ inputs.stills }}
+        run: |
+          if [ -n "$STILLS" ]; then node upload.mjs stills.json; else node upload.mjs video.mp4; fi
       - name: Keep the sealed piece for the join
         if: needs.plan.outputs.n != '1'
         uses: actions/upload-artifact@v4
