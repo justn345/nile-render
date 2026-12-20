@@ -4,4 +4,6 @@ Turns Nile Motion videos into MP4 files. Nile Motion starts the "Render video" w
 
 Private details never appear in the run history: the job arrives sealed, and Nile Motion only unseals it for this repository's own workflow, proven by GitHub's signed OIDC token.
 
+Long videos (over 90 seconds) are cut into pieces of about 45 seconds that render at the same time on up to 20 machines, then joined into one MP4 with the sound added. Pieces passed between machines are sealed with a key only that render knows, and they are deleted when the join finishes.
+
 Run it locally: `npm install`, `npx playwright install chromium`, then `node render.mjs video.html out.mp4 --fps 30`.

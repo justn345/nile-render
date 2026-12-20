@@ -20,6 +20,11 @@ on:
         required: false
         type: string
         default: "30"
+      parts:
+        description: How many pieces to render at the same time (1-20)
+        required: false
+        type: string
+        default: "1"
 
 permissions:
   contents: read
@@ -29,12 +34,29 @@ concurrency:
   group: render-${{ inputs.job }}
 
 jobs:
-  render:
+  plan:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
-    defaults:
-      run:
-        working-directory: .
+    outputs:
+      list: ${{ steps.p.outputs.list }}
+      n: ${{ steps.p.outputs.n }}
+    steps:
+      - id: p
+        env:
+          PARTS: ${{ inputs.parts }}
+        run: |
+          n=$(node -e 'console.log(Math.min(20,Math.max(1,parseInt(process.argv[1],10)||1)))' "$PARTS")
+          echo "n=$n" >> "$GITHUB_OUTPUT"
+          echo "list=$(node -e 'console.log(JSON.stringify([...Array(Number(process.argv[1])).keys()]))' "$n")" >> "$GITHUB_OUTPUT"
+
+  render:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: true
+      max-parallel: 20
+      matrix:
+        part: ${{ fromJSON(needs.plan.outputs.list) }}
     steps:
       - uses: actions/checkout@v4
       - name: Unlock the job (private details stay hidden)
@@ -48,6 +70,75 @@ jobs:
           npx playwright install --with-deps chromium > /dev/null
           command -v ffmpeg > /dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null)
       - name: Render
-        run: node render.mjs video.html video.mp4 --fps "${{ inputs.fps == '60' && '60' || inputs.fps == '24' && '24' || '30' }}"
+        env:
+          PART: ${{ matrix.part }}
+          PARTS: ${{ needs.plan.outputs.n }}
+          FPS: ${{ inputs.fps == '60' && '60' || inputs.fps == '24' && '24' || '30' }}
+        run: |
+          if [ "$PARTS" -gt 1 ]; then
+            node render.mjs video.html piece.mp4 --fps "$FPS" --part "$PART" --parts "$PARTS"
+            node chunk.mjs seal piece.mp4 piece.bin
+            rm -f piece.mp4
+          else
+            node render.mjs video.html video.mp4 --fps "$FPS"
+          fi
+      - name: Upload the MP4
+        if: needs.plan.outputs.n == '1'
+        run: node upload.mjs video.mp4
+      - name: Keep the sealed piece for the join
+        if: needs.plan.outputs.n != '1'
+        uses: actions/upload-artifact@v4
+        with:
+          name: piece-${{ matrix.part }}
+          path: piece.bin
+          retention-days: 1
+          if-no-files-found: error
+
+  join:
+    needs: [plan, render]
+    if: needs.plan.outputs.n != '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unlock the job (private details stay hidden)
+        run: node job.mjs
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install tools
+        run: |
+          npm install --no-audit --no-fund --silent
+          command -v ffmpeg > /dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null)
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: piece-*
+          path: pieces
+      - name: Join the pieces and add the sound
+        env:
+          PARTS: ${{ needs.plan.outputs.n }}
+        run: |
+          : > list.txt
+          for i in $(seq 0 $((PARTS - 1))); do
+            node chunk.mjs open "pieces/piece-$i/piece.bin" "p$i.mp4" > /dev/null
+            echo "file 'p$i.mp4'" >> list.txt
+          done
+          ffmpeg -y -loglevel error -f concat -safe 0 -i list.txt -c copy joined.mp4
+          node render.mjs video.html audio.m4a --audio-only
+          ffmpeg -y -loglevel error -i joined.mp4 -i audio.m4a -map 0:v -map 1:a -c copy -shortest -movflags +faststart video.mp4
+          rm -f p*.mp4 joined.mp4 audio.m4a
+          echo "Joined $PARTS pieces."
       - name: Upload the MP4
         run: node upload.mjs video.mp4
+      - name: Delete the sealed pieces
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for id in $(gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts" --jq '.artifacts[].id'); do
+            gh api -X DELETE "repos/${{ github.repository }}/actions/artifacts/$id" > /dev/null || true
+          done

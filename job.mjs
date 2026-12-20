@@ -39,9 +39,10 @@ const res = await fetch(new URL("/api/render/open", app), {
   body: JSON.stringify({ job, payload: inputs.payload }),
 });
 if (!res.ok) fail(`Nile Motion refused to open the job (${res.status}).`);
-const { html_url, upload_token } = await res.json();
+const { html_url, upload_token, chunk_key } = await res.json();
 mask(html_url);
 mask(upload_token);
+mask(chunk_key);
 
 const src = new URL(html_url);
 if (src.protocol !== "https:" || !src.hostname.endsWith(".public.blob.vercel-storage.com")) fail("Refusing an unexpected video address");
@@ -49,7 +50,7 @@ const html = await fetch(src).then((r) => {
   if (!r.ok) fail(`Could not fetch the video file (${r.status}).`);
   return r.text();
 });
-if (html.length > 8_000_000) fail("The video file is too big.");
+if (html.length > 60_000_000) fail("The video file is too big.");
 fs.writeFileSync("video.html", html);
-fs.writeFileSync(".job.json", JSON.stringify({ job, upload_token }), { mode: 0o600 });
+fs.writeFileSync(".job.json", JSON.stringify({ job, upload_token, chunk_key: /^[a-f0-9]{64}$/.test(chunk_key || "") ? chunk_key : "" }), { mode: 0o600 });
 console.log("Job unlocked.");
