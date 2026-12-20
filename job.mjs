@@ -45,7 +45,9 @@ mask(upload_token);
 mask(chunk_key);
 mask(timing_token);
 const voice = process.argv.includes("--voice");
-if ((kind === "voice") !== voice) fail("This job is for the other workflow.");
+const edit = process.argv.includes("--edit");
+const want = voice ? "voice" : edit ? "edit" : "render";
+if ((kind || "render") !== want) fail("This job is for another workflow.");
 
 const src = new URL(html_url);
 if (src.protocol !== "https:" || !src.hostname.endsWith(".public.blob.vercel-storage.com")) fail("Refusing an unexpected video address");
@@ -54,6 +56,6 @@ const html = await fetch(src).then((r) => {
   return r.text();
 });
 if (html.length > 60_000_000) fail("The file is too big.");
-fs.writeFileSync(voice ? "voice-job.json" : "video.html", html);
+fs.writeFileSync(voice ? "voice-job.json" : edit ? "edit-job.json" : "video.html", html);
 fs.writeFileSync(".job.json", JSON.stringify({ job, upload_token, timing_token: voice ? timing_token : "", chunk_key: /^[a-f0-9]{64}$/.test(chunk_key || "") ? chunk_key : "" }), { mode: 0o600 });
 console.log("Job unlocked.");

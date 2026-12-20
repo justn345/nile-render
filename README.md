@@ -10,3 +10,6 @@ Run it locally: `npm install`, `npx playwright install chromium`, then `node ren
 
 ## Voices (speak.yml)
 `speak.yml` voices a script for an AI connected to Nile Motion through its MCP. It checks out the public nile-voice code, runs Kokoro on a normal CPU, turns the track into small Opus audio and uploads it with its word timings to private storage. The job arrives sealed and is opened only after GitHub's OIDC token proves the request comes from this workflow; the script and the voice never appear in this repo or its logs.
+
+## Edits (edit.yml)
+`edit.yml` edits finished MP4s for the MCP with FFmpeg: trim, cut a section, join videos, fit to 9:16, 16:9, 1:1 or 4:5, remove silences, lay music under the voice and lower it while someone speaks, even out loudness to -14 LUFS, and overlay a logo. Sources are only fetched from Nile Motion's own storage. Test locally with `EDIT_LOCAL=1 node edit.mjs edit-job.json out.mp4`.
