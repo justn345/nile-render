@@ -49,7 +49,7 @@ jobs:
       - name: Install tools
         run: |
           npm install --no-audit --no-fund --silent
-          pip install --quiet "rembg[cpu]==2.0.67" pillow
+          pip install --quiet "rembg[cpu]>=2.0.60,<2.1" pillow
       - name: Cut out
         run: |
           python cutout.py layers-job.json layers.json
