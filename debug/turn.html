@@ -1,6 +1,0 @@
-<!doctype html><html><head><meta charset="utf-8"><script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script><script src="nile3d.min.js"></script>
-<style>html,body{margin:0;width:1080px;height:1080px;overflow:hidden;background:#16324F}#root{position:relative;width:1080px;height:1080px}.stage3d{position:absolute;inset:0}.label{position:absolute;left:0;right:0;bottom:40px;text-align:center;font:800 64px sans-serif;color:#F3E9D2}</style></head>
-<body><div id="root" data-composition-id="main" data-width="1080" data-height="1080" data-duration="6"><div id="stage3d" class="stage3d"></div><div class="clip label" data-start="0" data-duration="6">KID</div></div>
-<script>const tl=gsap.timeline({paused:true});const world=Nile3D.world("#stage3d",{light:"studio",camera:{pos:[0,1.35,4.4],look:[0,0.95,0],fov:32}});
-const c=world.kid(Object.assign({"colors":{}},{at:[0,0,0]}));c.face("happy",0).turn(-40,1.5,0.01).face("shocked",1.5).turn(-90,3,0.01).face("tired",3).turn(0,4.5,0.01).face("smug",4.5).anim("wave",4.6,1.2);
-world.attach(tl,6);window.__timelines={main:tl};</script></body></html>
