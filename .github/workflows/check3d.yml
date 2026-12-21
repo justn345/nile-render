@@ -16,6 +16,6 @@ jobs:
       - run: node debug/check3d.mjs
       - name: Save picture to branch debug-out
         run: |
-          cd out && git init -q && git checkout -q -b debug-out && git add t3d.png
+          cd out && git init -q && git checkout -q -b debug-out && git add *.png
           git -c user.name="CFI Builds" -c user.email="156496866+justn345@users.noreply.github.com" commit -q -m out
           git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" debug-out
