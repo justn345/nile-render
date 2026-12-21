@@ -1,0 +1,58 @@
+name: Cut out characters
+run-name: Layers ${{ inputs.job }}
+
+# Cuts the characters out of storyboard pictures with rembg (free, open source, on the CPU) for the flat way's
+# 3D feel. Same safety as the render: the job is sealed, opened only after GitHub's OIDC token proves it is this
+# workflow, and the result goes straight to private storage with a key made for this job alone.
+on:
+  workflow_dispatch:
+    inputs:
+      job:
+        description: Layers job id
+        required: true
+        type: string
+      app:
+        description: Nile Motion address (hidden in logs)
+        required: true
+        type: string
+      payload:
+        description: Sealed job details (hidden in logs)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: layers-${{ inputs.job }}
+
+jobs:
+  layers:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Unlock the job (private details stay hidden)
+        run: node job.mjs --layers
+      - name: Cache the cut-out model
+        uses: actions/cache@v4
+        with:
+          path: ~/.u2net
+          key: rembg-isnet-anime-v1
+      - name: Install tools
+        run: |
+          npm install --no-audit --no-fund --silent
+          pip install --quiet "rembg[cpu]==2.0.67" pillow
+      - name: Cut out
+        run: |
+          python cutout.py layers-job.json layers.json
+          rm -f layers-job.json
+      - name: Upload the cut-outs
+        run: node layers-upload.mjs
