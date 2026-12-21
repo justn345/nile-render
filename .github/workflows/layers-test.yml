@@ -1,0 +1,38 @@
+name: Cut-out self-test
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Cache the cut-out model
+        uses: actions/cache@v4
+        with:
+          path: ~/.u2net
+          key: rembg-isnet-anime-v1
+      - name: Install
+        run: pip install --quiet "rembg[cpu]>=2.0.60,<2.1" pillow
+      - name: Cut out a drawn test character
+        run: |
+          python - <<'PY'
+          from PIL import Image, ImageDraw
+          from rembg import new_session, remove
+          img = Image.new("RGB", (720, 1280), (120, 170, 220))
+          d = ImageDraw.Draw(img)
+          d.rectangle([0, 900, 720, 1280], fill=(90, 70, 50))
+          d.ellipse([260, 300, 460, 500], fill=(240, 190, 150), outline=(20, 20, 20), width=6)
+          d.rectangle([250, 500, 470, 820], fill=(242, 180, 0), outline=(20, 20, 20), width=6)
+          d.rectangle([270, 820, 340, 1000], fill=(40, 60, 120)); d.rectangle([380, 820, 450, 1000], fill=(40, 60, 120))
+          cut = remove(img, session=new_session("isnet-anime"))
+          a = cut.getchannel("A").point(lambda v: 0 if v < 40 else v)
+          cov = sum(1 for v in a.getdata() if v > 128) / (720 * 1280)
+          print("covered", round(cov, 3))
+          assert 0.03 < cov < 0.4, cov
+          PY
