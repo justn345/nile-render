@@ -74,16 +74,22 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Keep the browser between runs
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: pw-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
       - name: Install the renderer
         run: |
           npm install --no-audit --no-fund --silent
-          npx playwright install --with-deps chromium > /dev/null
+          npx playwright install-deps chromium > /dev/null
+          npx playwright install chromium > /dev/null
           command -v ffmpeg > /dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null)
       - name: Render
         env:
           PART: ${{ matrix.part }}
           PARTS: ${{ needs.plan.outputs.n }}
-          FPS: ${{ inputs.fps == '60' && '60' || inputs.fps == '24' && '24' || '30' }}
+          FPS: ${{ inputs.fps == '60' && '60' || inputs.fps == '24' && '24' || inputs.fps == '15' && '15' || '30' }}
           SCALE: ${{ inputs.scale == '0.5' && '0.5' || '1' }}
           STILLS: ${{ inputs.stills }}
         run: |

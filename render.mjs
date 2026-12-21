@@ -136,13 +136,15 @@ if (stillsArg) {
 
 const videoOut = audioClips.length && !silent ? path.resolve(output) + ".video.mp4" : path.resolve(output);
 
-const ff = spawn("ffmpeg", ["-y", "-loglevel", "error", "-f", "image2pipe", "-framerate", String(fps), "-c:v", "png", "-i", "-", "-c:v", "libx264", "-preset", "medium", "-crf", String(crf), "-pix_fmt", "yuv420p", "-movflags", "+faststart", videoOut], { stdio: ["pipe", "inherit", "inherit"] });
+// Drafts (half size) grab JPEG frames and encode fast: about twice as quick, and nobody judges a draft's fine detail.
+const draft = scale < 1;
+const ff = spawn("ffmpeg", ["-y", "-loglevel", "error", "-f", "image2pipe", "-framerate", String(fps), "-c:v", draft ? "mjpeg" : "png", "-i", "-", "-c:v", "libx264", "-preset", draft ? "veryfast" : "medium", "-crf", String(draft ? 23 : crf), "-pix_fmt", "yuv420p", "-movflags", "+faststart", videoOut], { stdio: ["pipe", "inherit", "inherit"] });
 const done = new Promise((res, rej) => ff.on("close", (c) => (c === 0 ? res() : rej(new Error(`ffmpeg exited ${c}`)))));
 
 const t0 = Date.now();
 for (let i = firstFrame; i < lastFrame; i++) {
   await page.evaluate((t) => window.__nileSeek(t), i / fps);
-  const png = await page.screenshot({ type: "png", animations: "disabled", caret: "hide" });
+  const png = await page.screenshot(draft ? { type: "jpeg", quality: 85, animations: "disabled", caret: "hide" } : { type: "png", animations: "disabled", caret: "hide" });
   if (!ff.stdin.write(png)) await new Promise((r) => ff.stdin.once("drain", r));
   if (i % fps === 0) process.stdout.write(`\rframe ${i - firstFrame}/${lastFrame - firstFrame}`);
 }
