@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=1920, height=1080" />
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+<script src="https://nile-motion.vercel.app/vendor/nile3d.min.js"></script>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@700;900&display=swap" />
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html, body { width:1920px; height:1080px; overflow:hidden; background:#9fd3ff; }
+  #root { position:relative; width:1920px; height:1080px; overflow:hidden; }
+  .stage3d { position:absolute; inset:0; }
+  .scene { position:absolute; inset:0; }
+  .title { position:absolute; left:80px; top:70px; font:900 84px Outfit, sans-serif; color:#fff; text-shadow:0 6px 24px rgba(10,30,60,.55); }
+</style>
+</head>
+<body>
+<div id="root" data-composition-id="main" data-start="0" data-duration="8" data-width="1920" data-height="1080">
+  <div id="stage3d" class="stage3d"></div>
+  <section id="s1" class="clip scene" data-start="0" data-duration="8" data-track-index="0">
+    <div id="t1" class="title">Robot Town</div>
+  </section>
+</div>
+<script>
+  window.__timelines = window.__timelines || {};
+  const tl = gsap.timeline({ paused: true });
+  tl.fromTo("#t1", { opacity: 0, y: 30 }, { opacity: 1, y: 0, duration: 0.6, ease: "power3.out" }, 0.3);
+  const T = window.THREE;
+  const world = Nile3D.world("#stage3d", { light: "sunset", sky: "#9fd3ff", ground: "#79b65a", camera: { pos: [0, 2.2, 10], look: [0, 1, -1], fov: 38 } });
+  const mat = (c, e) => new T.MeshStandardMaterial({ color: c, roughness: 0.7, emissive: e || "#000000" });
+  // road
+  const road = world.add(new T.Mesh(new T.PlaneGeometry(40, 2.4), mat("#555b63")));
+  road.rotation.x = -Math.PI / 2; road.position.set(0, 0.01, -1.2); road.receiveShadow = true;
+  // houses
+  const houseColors = ["#e8b86b", "#f08a6b", "#8ec5e8", "#f2d16b"];
+  for (let i = 0; i < 4; i++) {
+    const x = -7.5 + i * 5;
+    const body = world.add(new T.Mesh(new T.BoxGeometry(3, 2.4, 2.6), mat(houseColors[i])));
+    body.position.set(x, 1.2, -6); body.castShadow = true; body.receiveShadow = true;
+    const roof = world.add(new T.Mesh(new T.ConeGeometry(2.4, 1.4, 4), mat("#a3423a")));
+    roof.position.set(x, 3.1, -6); roof.rotation.y = Math.PI / 4; roof.castShadow = true;
+    const door = world.add(new T.Mesh(new T.BoxGeometry(0.7, 1.2, 0.05), mat("#6b4226")));
+    door.position.set(x, 0.6, -4.68);
+  }
+  // trees
+  for (let i = 0; i < 6; i++) {
+    const x = -9 + i * 3.6;
+    const trunk = world.add(new T.Mesh(new T.CylinderGeometry(0.15, 0.2, 1.2, 10), mat("#7a5230")));
+    trunk.position.set(x, 0.6, -3.6); trunk.castShadow = true;
+    const top = world.add(new T.Mesh(new T.SphereGeometry(0.8, 18, 14), mat("#3f8f3a")));
+    top.position.set(x, 1.7, -3.6); top.castShadow = true;
+  }
+  // robots in their own lane behind the boy
+  function robot(color) {
+    const g = new T.Group();
+    const body = new T.Mesh(new T.BoxGeometry(0.8, 0.9, 0.55), mat(color)); body.position.y = 1.05; body.castShadow = true; g.add(body);
+    const head = new T.Mesh(new T.BoxGeometry(0.7, 0.55, 0.55), mat("#d9dde3")); head.position.y = 1.8; head.castShadow = true; g.add(head);
+    const screen = new T.Mesh(new T.PlaneGeometry(0.5, 0.3), new T.MeshBasicMaterial({ color: "#5ff2ff" })); screen.position.set(0, 1.8, 0.28); g.add(screen);
+    const legs = [-0.2, 0.2].map((x) => { const l = new T.Mesh(new T.BoxGeometry(0.22, 0.6, 0.22), mat("#4a4f57")); l.position.set(x, 0.3, 0); l.castShadow = true; g.add(l); return l; });
+    return { g: world.add(g), legs };
+  }
+  const bots = [robot("#f2b705"), robot("#5aa9e6")];
+  world.onFrame((t) => {
+    bots.forEach((b, i) => {
+      const x = -9 + i * 2.2 + t * 1.1;
+      b.g.position.set(x, Math.abs(Math.sin(t * 6 + i)) * 0.06, -2.4);
+      b.g.rotation.y = Math.PI / 2;
+      b.legs[0].rotation.x = Math.sin(t * 6 + i) * 0.5;
+      b.legs[1].rotation.x = -Math.sin(t * 6 + i) * 0.5;
+    });
+  });
+  // the boy in front
+  const kid = world.kid({ at: [-3.5, 0, 1.5], face: 90 });
+  kid.walkTo([0, 0, 1.5], 0.4, 3).anim("wave", 3.8, 1.8).anim("cheer", 6, 1.6);
+  kid.face("happy", 0);
+  world.camera({ pos: [0.5, 1.8, 7.5], look: [0, 1.1, 0] }, 3, 3);
+  world.attach(tl, 8);
+  window.__timelines["main"] = tl;
+</script>
+</body>
+</html>
