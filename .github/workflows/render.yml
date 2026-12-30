@@ -81,10 +81,13 @@ jobs:
           path: ~/.cache/ms-playwright
           key: pw-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
       - name: Install the renderer
+        timeout-minutes: 15
         run: |
-          npm install --no-audit --no-fund --silent
-          npx playwright install-deps chromium > /dev/null
-          npx playwright install chromium > /dev/null
+          # A stuck download is stopped after 4 minutes and tried again, up to 3 times.
+          try() { for n in 1 2 3; do timeout 240 "$@" && return 0; echo "Retrying: $1 (try $n failed)"; sleep 5; done; return 1; }
+          try npm install --no-audit --no-fund --silent
+          try npx playwright install-deps chromium > /dev/null
+          try npx playwright install chromium > /dev/null
           command -v ffmpeg > /dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null)
       - name: Render
         env:
