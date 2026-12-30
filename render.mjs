@@ -20,7 +20,7 @@ const opt = (name, d) => {
 const fps = Math.min(60, Math.max(12, opt("fps", 30)));
 const crf = Math.min(30, Math.max(12, opt("quality", 18)));
 // Long videos are cut into pieces that render at the same time on separate machines.
-const parts = Math.min(20, Math.max(1, opt("parts", 1)));
+const parts = Math.min(60, Math.max(1, opt("parts", 1)));
 const part = Math.min(parts - 1, Math.max(0, opt("part", 0)));
 const audioOnly = rest.includes("--audio-only");
 // Quick looks: --scale 0.5 makes a half-size draft; --stills "1,4.5,9" saves PNG pictures at those seconds instead of a video.
@@ -111,6 +111,8 @@ fs.writeFileSync(tmp, html);
 
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--hide-scrollbars", "--font-render-hinting=none"] });
 const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: scale });
+// 3D frames drawn without a graphics card can take many seconds each; don't give up on a slow frame.
+page.setDefaultTimeout(240000);
 page.on("pageerror", (e) => console.error("page error:", e.message));
 await page.goto(`file://${tmp}`, { waitUntil: "load", timeout: 120000 });
 await page.waitForFunction(() => typeof window.__nileSeek === "function", null, { timeout: 60000 });
@@ -144,7 +146,16 @@ const done = new Promise((res, rej) => ff.on("close", (c) => (c === 0 ? res() : 
 const t0 = Date.now();
 for (let i = firstFrame; i < lastFrame; i++) {
   await page.evaluate((t) => window.__nileSeek(t), i / fps);
-  const png = await page.screenshot(draft ? { type: "jpeg", quality: 85, animations: "disabled", caret: "hide" } : { type: "png", animations: "disabled", caret: "hide" });
+  let png;
+  for (let k = 0; ; k++) {
+    try {
+      png = await page.screenshot(draft ? { type: "jpeg", quality: 85, animations: "disabled", caret: "hide" } : { type: "png", animations: "disabled", caret: "hide" });
+      break;
+    } catch (e) {
+      if (k >= 2) throw e;
+      console.error(`frame ${i}: ${e.message.split("\n")[0]} (trying again)`);
+    }
+  }
   if (!ff.stdin.write(png)) await new Promise((r) => ff.stdin.once("drain", r));
   if (i % fps === 0) process.stdout.write(`\rframe ${i - firstFrame}/${lastFrame - firstFrame}`);
 }

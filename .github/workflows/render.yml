@@ -21,7 +21,7 @@ on:
         type: string
         default: "30"
       parts:
-        description: How many pieces to render at the same time (1-20)
+        description: How many pieces to render (1-60; up to 20 at the same time)
         required: false
         type: string
         default: "1"
@@ -54,7 +54,7 @@ jobs:
         env:
           PARTS: ${{ inputs.parts }}
         run: |
-          n=$(node -e 'console.log(Math.min(20,Math.max(1,parseInt(process.argv[1],10)||1)))' "$PARTS")
+          n=$(node -e 'console.log(Math.min(60,Math.max(1,parseInt(process.argv[1],10)||1)))' "$PARTS")
           echo "n=$n" >> "$GITHUB_OUTPUT"
           echo "list=$(node -e 'console.log(JSON.stringify([...Array(Number(process.argv[1])).keys()]))' "$n")" >> "$GITHUB_OUTPUT"
 
@@ -63,7 +63,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
-      fail-fast: true
+      # A piece that fails doesn't stop the others; Nile Motion then re-runs only the failed pieces.
+      fail-fast: false
       max-parallel: 20
       matrix:
         part: ${{ fromJSON(needs.plan.outputs.list) }}
@@ -97,11 +98,22 @@ jobs:
           if [ -n "$STILLS" ]; then
             node render.mjs video.html stills.json --stills "$STILLS" --scale "$SCALE"
           elif [ "$PARTS" -gt 1 ]; then
-            node render.mjs video.html piece.mp4 --fps "$FPS" --scale "$SCALE" --part "$PART" --parts "$PARTS"
+            # Each piece gets three tries on this machine before it counts as failed.
+            for try in 1 2 3; do
+              if node render.mjs video.html piece.mp4 --fps "$FPS" --scale "$SCALE" --part "$PART" --parts "$PARTS"; then break; fi
+              [ "$try" = 3 ] && exit 1
+              echo "Piece $PART failed (try $try), trying again."
+              rm -f piece.mp4; sleep 5
+            done
             node chunk.mjs seal piece.mp4 piece.bin
             rm -f piece.mp4
           else
-            node render.mjs video.html video.mp4 --fps "$FPS" --scale "$SCALE"
+            for try in 1 2 3; do
+              if node render.mjs video.html video.mp4 --fps "$FPS" --scale "$SCALE"; then break; fi
+              [ "$try" = 3 ] && exit 1
+              echo "Render failed (try $try), trying again."
+              rm -f video.mp4; sleep 5
+            done
           fi
       - name: Upload the MP4
         if: needs.plan.outputs.n == '1'
